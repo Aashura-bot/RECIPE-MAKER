@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CURRY CRAFT</title>
+    <!-- Tailwind CSS CDN for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+    <!-- jsPDF for PDF export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <!-- Three.js for 3D animation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Firebase SDKs for authentication and Firestore -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInWithCustomToken, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    </script>
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+        .glossy-card {
+            background: linear-gradient(145deg, #2d3748, #1a202c);
+            box-shadow: 8px 8px 16px #12181f, -8px -8px 16px #344051;
+            border-radius: 1.5rem;
+        }
+        .glossy-button-blue {
+            background: linear-gradient(145deg, #3b82f6, #1d4ed8);
+            box-shadow: 4px 4px 8px #1c3d70, -4px -4px 8px #5a9bff;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .glossy-button-blue:hover {
+            transform: scale(1.05);
+            box-shadow: 6px 6px 12px #1c3d70, -6px -6px 12px #5a9bff;
+        }
+        .glossy-button-blue:active {
+            transform: scale(0.95);
+            box-shadow: 2px 2px 4px #1c3d70, -2px -2px 4px #5a9bff;
+        }
+        .glossy-button-orange {
+             background: linear-gradient(145deg, #f59e0b, #d97706);
+             box-shadow: 4px 4px 8px #925c0a, -4px -4px 8px #ffd554;
+             transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .glossy-button-orange:hover {
+            transform: scale(1.05);
+            box-shadow: 6px 6px 12px #925c0a, -6px -6px 12px #ffd554;
+        }
+        .glossy-button-orange:active {
+            transform: scale(0.95);
+            box-shadow: 2px 2px 4px #925c0a, -2px -2px 4px #ffd554;
+        }
+        .glossy-input {
+            background-color: #1a202c;
+            box-shadow: inset 2px 2px 5px #12181f, inset -2px -2px 5px #2d3748;
+            transition: box-shadow 0.2s;
+        }
+        .glossy-input:focus {
+            box-shadow: inset 4px 4px 8px #12181f, inset -4px -4px 8px #2d3748;
+        }
+        .rating-star {
+            transition: transform 0.2s, color 0.2s;
+        }
+        .rating-star:hover {
+            transform: scale(1.2);
+        }
+        .recipe-card-glossy {
+            background: linear-gradient(145deg, #2d3748, #1a202c);
+            box-shadow: 6px 6px 12px #12181f, -6px -6px 12px #344051;
+            border-radius: 1rem;
+        }
+    </style>
+    <script type="module">
+        // --- API & FIREBASE SETUP FOR VS CODE ---
+        // INSTRUCTIONS: To run this code locally, you must provide your own API key.
+        // 1. Get a Google Gemini API Key from Google AI Studio.
+        // 2. Replace the placeholder value below with your actual credentials.
+        
+        // API key provided by the user.
+        const API_KEY = "AIzaSyCX7Pt4BINTv1iFPJGJjRMXFRU8jQ1Vp1Y";
+        
+        // --- GLOBAL VARIABLES & UTILITIES ---
+        const MEAL_PLAN_STORAGE_KEY = 'weeklyMealPlan';
+        let currentRecipe = null;
+        let currentStepIndex = 0;
+        let animationState = 'idle';
+
+        // --- UI UTILITIES ---
+        const showMessageBox = (title, message) => {
+            const messageBox = document.getElementById('message-box');
+            const messageTitle = document.getElementById('message-box-title');
+            const messageText = document.getElementById('message-box-text');
+            messageTitle.textContent = title;
+            messageText.classList.add('whitespace-pre-wrap');
+            messageText.textContent = message;
+            messageBox.classList.remove('hidden');
+        };
+
+        const hideMessageBox = () => {
+            const messageBox = document.getElementById('message-box');
+            messageBox.classList.add('hidden');
+        };
+
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const showLoading = () => {
+            loadingOverlay.classList.remove('hidden');
+        };
+        const hideLoading = () => {
+            loadingOverlay.classList.add('hidden');
+        };
+
+        // --- LOCAL STORAGE DATA LOGIC ---
+        const loadWeeklyPlanFromLocalStorage = () => {
+            const weeklyPlanContainer = document.getElementById('weekly-plan-container');
+            const storedPlan = localStorage.getItem(MEAL_PLAN_STORAGE_KEY);
+            let weeklyPlan = storedPlan ? JSON.parse(storedPlan) : {};
+
+            weeklyPlanContainer.innerHTML = '';
+            const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+            
+            daysOfWeek.forEach(day => {
+                const dayPlan = weeklyPlan[day];
+                const dayCard = document.createElement('div');
+                dayCard.className = 'glossy-card p-4 flex flex-col justify-between';
+                dayCard.innerHTML = `
+                    <h3 class="text-lg font-semibold text-blue-400 mb-2">${day}</h3>
+                    ${dayPlan ? `<p class="text-sm text-gray-300 min-h-[4rem]">${dayPlan}</p>` : `<p class="text-sm text-gray-400 italic">No meal planned.</p>`}
+                    <button class="mt-4 px-3 py-1 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700 transition-colors delete-meal-btn" data-day="${day}">Remove Meal</button>
+                `;
+                weeklyPlanContainer.appendChild(dayCard);
+            });
+            
+            document.querySelectorAll('.delete-meal-btn').forEach(button => {
+                button.addEventListener('click', (event) => {
+                    const dayToDelete = event.target.dataset.day;
+                    deleteMealFromPlan(dayToDelete);
+                });
+            });
+        };
+
+        const saveRecipeToPlan = (recipe) => {
+            const storedPlan = localStorage.getItem(MEAL_PLAN_STORAGE_KEY);
+            let currentPlan = storedPlan ? JSON.parse(storedPlan) : {};
+            
+            currentPlan[document.getElementById('day-select').value] = `${recipe.mealName}\n\nIngredients:\n${recipe.ingredients.join('\n')}\n\nInstructions:\n${recipe.instructions.join('\n')}`;
+            
+            localStorage.setItem(MEAL_PLAN_STORAGE_KEY, JSON.stringify(currentPlan));
+            showMessageBox("Meal Saved!", `${recipe.mealName} has been added to your local plan!`);
+            loadWeeklyPlanFromLocalStorage();
+        };
+
+        const deleteMealFromPlan = (day) => {
+            const storedPlan = localStorage.getItem(MEAL_PLAN_STORAGE_KEY);
+            if (storedPlan) {
+                let currentPlan = JSON.parse(storedPlan);
+                if (currentPlan[day]) {
+                    delete currentPlan[day];
+                    localStorage.setItem(MEAL_PLAN_STORAGE_KEY, JSON.stringify(currentPlan));
+                    showMessageBox("Meal Removed", `The meal for ${day} has been removed from your local plan.`);
+                    loadWeeklyPlanFromLocalStorage();
+                }
+            }
+        };
+
+        const clearMealPlan = () => {
+            localStorage.removeItem(MEAL_PLAN_STORAGE_KEY);
+            loadWeeklyPlanFromLocalStorage();
+            showMessageBox("Plan Cleared", "Your weekly meal plan has been cleared from local storage.");
+        };
+
+        const generateShoppingList = () => {
+            const storedPlan = localStorage.getItem(MEAL_PLAN_STORAGE_KEY);
+            const weeklyPlan = storedPlan ? JSON.parse(storedPlan) : {};
+
+            if (Object.keys(weeklyPlan).length === 0) {
+                showMessageBox("Shopping List", "Your plan is empty. Please add some meals first!");
+                return;
+            }
+
+            const allIngredients = new Set();
+            const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+            daysOfWeek.forEach(day => {
+                const recipe = weeklyPlan[day];
+                if (recipe) {
+                    const ingredientsSection = recipe.split('Ingredients:\n')[1];
+                    if (ingredientsSection) {
+                        const instructionsSection = ingredientsSection.split('\n\nInstructions:')[0];
+                        instructionsSection.split('\n').forEach(ingredient => {
+                            if (ingredient.trim() !== '') {
+                                allIngredients.add(ingredient.trim());
+                            }
+                        });
+                    }
+                }
+            });
+            
+            if (allIngredients.size > 0) {
+                const shoppingListText = Array.from(allIngredients).sort().map(item => `- ${item}`).join('\n');
+                showMessageBox("Your Shopping List", "Here are the ingredients for your planned meals:\n\n" + shoppingListText);
+            } else {
+                showMessageBox("Shopping List", "No ingredients found in your plan.");
+            }
+        };
+
+        // --- RECIPE GENERATION AND DISPLAY LOGIC ---
+        const generateMeal = async (prompt) => {
+            showLoading();
+            try {
+                // The API key is required to make this call work.
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${API_KEY}`;
+                let chatHistory = [];
+                chatHistory.push({ role: "user", parts: [{ text: prompt }] });
+
+                const generationConfig = {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "ARRAY",
+                        items: {
+                            type: "OBJECT",
+                            properties: {
+                                "mealName": { "type": "STRING" },
+                                "ingredients": {
+                                    "type": "ARRAY",
+                                    "items": { "type": "STRING" }
+                                },
+                                "instructions": {
+                                    "type": "ARRAY",
+                                    "items": { "type": "STRING" }
+                                }
+                            },
+                            "propertyOrdering": ["mealName", "ingredients", "instructions"]
+                        }
+                    }
+                };
+                const payload = {
+                    contents: chatHistory,
+                    generationConfig: generationConfig
+                };
+
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const result = await response.json();
+
+                if (result.candidates && result.candidates.length > 0) {
+                    const jsonString = result.candidates[0].content.parts[0].text;
+                    const recipes = JSON.parse(jsonString);
+                    displayRecipeList(recipes);
+                } else {
+                    showMessageBox("Generation Failed", "Could not generate recipes. Please try again.");
+                }
+
+            } catch (error) {
+                console.error("Error generating recipes:", error);
+                showMessageBox("Error", "An error occurred while generating recipes. Please try again later. Ensure your API key is correct.");
+            } finally {
+                hideLoading();
+            }
+        };
+
+        const displayRecipeList = (recipes) => {
+            document.getElementById('input-section').classList.add('hidden');
+            document.getElementById('recipe-list-container').classList.remove('hidden');
+            document.getElementById('step-by-step-guide').classList.add('hidden');
+            document.getElementById('completion-page').classList.add('hidden');
+            animationState = 'idle';
+
+            const listContainer = document.getElementById('recipe-list');
+            listContainer.innerHTML = '';
+            
+            recipes.forEach((recipe, index) => {
+                const recipeCard = document.createElement('div');
+                recipeCard.className = 'recipe-card-glossy p-6 flex flex-col justify-between';
+                recipeCard.innerHTML = `
+                    <h3 class="text-2xl font-bold text-blue-400 mb-4">${recipe.mealName}</h3>
+                    <p class="text-gray-300 min-h-[4rem] mb-4">
+                        Ingredients: ${recipe.ingredients.slice(0, 3).join(', ')}...
+                    </p>
+                    <button class="select-recipe-btn mt-auto w-full px-4 py-2 bg-green-600 text-white rounded-lg font-bold hover:bg-green-700 transition-colors" data-index="${index}">
+                        <i class="fas fa-check-circle mr-2"></i>Select This Recipe
+                    </button>
+                `;
+                listContainer.appendChild(recipeCard);
+            });
+
+            document.querySelectorAll('.select-recipe-btn').forEach(button => {
+                button.addEventListener('click', (event) => {
+                    const index = event.target.dataset.index;
+                    handleRecipeSelection(recipes[index]);
+                });
+            });
+        };
+
+        const handleRecipeSelection = (recipe) => {
+            document.getElementById('recipe-list-container').classList.add('hidden');
+            document.getElementById('step-by-step-guide').classList.remove('hidden');
+            
+            currentRecipe = recipe;
+            currentStepIndex = 0;
+            displayCurrentStep();
+
+            const saveButton = document.getElementById('save-recipe-btn');
+            saveButton.onclick = () => {
+                saveRecipeToPlan(currentRecipe);
+            };
+            saveButton.classList.remove('hidden');
+        };
+
+        const displayCurrentStep = () => {
+            if (!currentRecipe) return;
+
+            document.getElementById('recipe-title').textContent = currentRecipe.mealName;
+            const stepText = document.getElementById('current-step-text');
+            const stepCounter = document.getElementById('step-counter');
+            const progress = document.getElementById('progress-bar');
+
+            stepText.textContent = currentRecipe.instructions[currentStepIndex];
+            stepCounter.textContent = `Step ${currentStepIndex + 1} of ${currentRecipe.instructions.length}`;
+            
+            // Update progress bar
+            const progressPercentage = ((currentStepIndex + 1) / currentRecipe.instructions.length) * 100;
+            progress.style.width = `${progressPercentage}%`;
+
+            // Show/hide Finish button on the last step
+            if (currentStepIndex === currentRecipe.instructions.length - 1) {
+                document.getElementById('finish-cooking-btn').classList.remove('hidden');
+            } else {
+                document.getElementById('finish-cooking-btn').classList.add('hidden');
+            }
+            
+            animationState = 'stirring';
+        };
+
+        const nextStep = () => {
+            if (currentStepIndex < currentRecipe.instructions.length - 1) {
+                currentStepIndex++;
+                displayCurrentStep();
+            }
+        };
+
+        const previousStep = () => {
+            if (currentStepIndex > 0) {
+                currentStepIndex--;
+                displayCurrentStep();
+            }
+        };
+
+        const shareRecipe = () => {
+            if (!currentRecipe) {
+                showMessageBox("No Recipe", "Please select a recipe to share.");
+                return;
+            }
+            const recipeText = `Recipe: ${currentRecipe.mealName}\n\nIngredients:\n${currentRecipe.ingredients.join('\n')}\n\nInstructions:\n${currentRecipe.instructions.join('\n')}\n\nGenerated by CURRY CRAFT!`;
+            navigator.clipboard.writeText(recipeText).then(() => {
+                showMessageBox("Recipe Shared!", "The recipe has been copied to your clipboard.");
+            }).catch(err => {
+                const tempTextArea = document.createElement('textarea');
+                tempTextArea.value = recipeText;
+                document.body.appendChild(tempTextArea);
+                tempTextArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempTextArea);
+                showMessageBox("Recipe Shared!", "The recipe has been copied to your clipboard. (Fallback)");
+            });
+        };
+
+        const printRecipe = () => {
+            if (!currentRecipe) {
+                showMessageBox("No Recipe", "Please select a recipe to print.");
+                return;
+            }
+            const printContent = `
+                <div style="font-family: 'Inter', sans-serif; padding: 20px;">
+                    <h1 style="font-size: 24px; font-weight: bold; margin-bottom: 20px;">${currentRecipe.mealName}</h1>
+                    <h2 style="font-size: 18px; font-weight: bold; margin-bottom: 10px;">Ingredients</h2>
+                    <ul style="list-style-type: none; padding: 0; margin-bottom: 20px;">
+                        ${currentRecipe.ingredients.map(ingredient => `<li>${ingredient}</li>`).join('')}
+                    </ul>
+                    <h2 style="font-size: 18px; font-weight: bold; margin-bottom: 10px;">Instructions</h2>
+                    <ol style="list-style-type: decimal; padding-left: 20px;">
+                        ${currentRecipe.instructions.map(instruction => `<li>${instruction}</li>`).join('')}
+                    </ol>
+                </div>
+            `;
+            const printWindow = window.open('', '_blank');
+            printWindow.document.write(printContent);
+            printWindow.document.close();
+            printWindow.print();
+        };
+
+        // --- COMPLETION PAGE LOGIC ---
+        let currentRating = 0;
+
+        const showCompletionPage = () => {
+            document.getElementById('step-by-step-guide').classList.add('hidden');
+            document.getElementById('completion-page').classList.remove('hidden');
+            animationState = 'idle'; // Stop the 3D animation
+        };
+
+        const setRating = (rating) => {
+            currentRating = rating;
+            const stars = document.querySelectorAll('.rating-star');
+            stars.forEach((star, index) => {
+                if (index < rating) {
+                    star.classList.remove('text-gray-400');
+                    star.classList.add('text-yellow-400');
+                } else {
+                    star.classList.remove('text-yellow-400');
+                    star.classList.add('text-gray-400');
+                }
+            });
+        };
+
+        // --- THREE.JS 3D ANIMATION LOGIC ---
+        let scene, camera, renderer, man, pan, stove, light, fire;
+
+        const init3D = () => {
+            const canvas = document.getElementById('animation-canvas');
+            if (!canvas) {
+                console.error("Canvas element not found!");
+                return;
+            }
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1f2937);
+
+            camera = new THREE.PerspectiveCamera(75, canvas.clientWidth / canvas.clientHeight, 0.1, 1000);
+            camera.position.set(0, 1.5, 3);
+            camera.lookAt(0, 0.5, 0);
+
+            try {
+                renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+                renderer.setSize(canvas.clientWidth, canvas.clientHeight);
+            } catch (e) {
+                console.error("WebGL is not supported by your browser or environment.", e);
+                const messageBox = document.createElement('div');
+                messageBox.innerHTML = '<p class="text-red-500 font-bold">WebGL is not supported. The 3D animation cannot be displayed.</p>';
+                canvas.parentNode.replaceChild(messageBox, canvas);
+                return;
+            }
+
+            light = new THREE.HemisphereLight(0xffffff, 0x444444);
+            light.position.set(0, 5, 0);
+            scene.add(light);
+            
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+
+            const groundGeometry = new THREE.PlaneGeometry(10, 10);
+            const groundMaterial = new THREE.MeshPhongMaterial({ color: 0x374151 });
+            const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.position.y = -0.5;
+            scene.add(ground);
+
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 32, 16), new THREE.MeshStandardMaterial({ color: 0xffdbac }));
+            head.position.y = 1.3;
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.8, 0.3), new THREE.MeshStandardMaterial({ color: 0x6b7280 }));
+            body.position.y = 0.8;
+            man = new THREE.Group();
+            man.add(head, body);
+            man.position.x = 1;
+            man.rotation.y = -Math.PI / 2;
+            scene.add(man);
+
+            const stoveGeometry = new THREE.BoxGeometry(1.2, 0.1, 0.8);
+            const stoveMaterial = new THREE.MeshStandardMaterial({ color: 0x2d3748 });
+            stove = new THREE.Mesh(stoveGeometry, stoveMaterial);
+            stove.position.set(-0.5, 0.05, 0);
+            scene.add(stove);
+
+            const panGeometry = new THREE.CylinderGeometry(0.3, 0.3, 0.1, 32);
+            const panMaterial = new THREE.MeshStandardMaterial({ color: 0x6b7280 });
+            pan = new THREE.Mesh(panGeometry, panMaterial);
+            pan.position.set(-0.5, 0.1, 0);
+            scene.add(pan);
+
+            const fireGeometry = new THREE.ConeGeometry(0.1, 0.2, 32);
+            const fireMaterial = new THREE.MeshStandardMaterial({ color: 0xffa500 });
+            fire = new THREE.Mesh(fireGeometry, fireMaterial);
+            fire.position.set(pan.position.x, pan.position.y - 0.05, pan.position.z);
+            fire.visible = false;
+            scene.add(fire);
+
+            window.addEventListener('resize', () => {
+                if (renderer && camera) {
+                    camera.aspect = canvas.clientWidth / canvas.clientHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(canvas.clientWidth, canvas.clientHeight);
+                }
+            });
+        };
+
+        const animateLoop = () => {
+            if (!renderer || !scene || !camera) {
+                return;
+            }
+
+            requestAnimationFrame(animateLoop);
+            const time = performance.now() * 0.001;
+            const panRotationSpeed = 2;
+
+            if (animationState === 'stirring') {
+                const stirringSpeed = 0.05;
+                man.rotation.y = -Math.PI / 2 + Math.sin(time * stirringSpeed) * 0.2;
+                pan.rotation.z = Math.sin(time * panRotationSpeed) * 0.1;
+                pan.position.x = -0.5 + Math.sin(time * panRotationSpeed) * 0.05;
+                fire.visible = true;
+            } else {
+                man.rotation.y = -Math.PI / 2;
+                pan.rotation.z = 0;
+                pan.position.x = -0.5;
+                fire.visible = false;
+            }
+            renderer.render(scene, camera);
+        };
+        
+        // --- INITIALIZATION ---
+        document.getElementById('generate-btn').addEventListener('click', async () => {
+            const cuisine = document.getElementById('cuisine-input').value;
+            const dietary = document.getElementById('dietary-input').value;
+            const spiceLevel = document.getElementById('spice-input').value;
+            const ingredients = document.getElementById('ingredients-input').value;
+            const people = document.getElementById('people-slider').value;
+
+            if (!cuisine && !spiceLevel && !ingredients) {
+                 showMessageBox("Input Missing", "Please provide at least a Cuisine, Spice Level, or Key Ingredients to generate a recipe.");
+                 return;
+            }
+
+            const dietaryString = dietary.trim() ? `is ${dietary.trim()},` : '';
+            const prompt = `Generate 5 unique curry recipes for ${people} people. The dishes should be ${cuisine}, have a ${spiceLevel} spice level, ${dietaryString} and use the following ingredients: ${ingredients}. The instructions for each should be a list of individual steps. The response should be a JSON array containing 5 objects. Each object should have keys "mealName" (string), "ingredients" (array of strings), and "instructions" (array of strings).`;
+            await generateMeal(prompt);
+        });
+
+        document.getElementById('message-box-close').addEventListener('click', hideMessageBox);
+        document.getElementById('clear-plan-btn').addEventListener('click', clearMealPlan);
+        document.getElementById('generate-shopping-list-btn').addEventListener('click', generateShoppingList);
+        document.getElementById('export-pdf-btn').addEventListener('click', () => {
+            const storedPlan = localStorage.getItem(MEAL_PLAN_STORAGE_KEY);
+            const weeklyPlan = storedPlan ? JSON.parse(storedPlan) : {};
+
+            if (Object.keys(weeklyPlan).length === 0) {
+                showMessageBox("Export Failed", "Your meal plan is empty. Please add some meals before exporting.");
+                return;
+            }
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            let y = 10;
+            const today = new Date();
+            const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+            for (let i = 0; i < 7; i++) {
+                const day = daysOfWeek[today.getDay()];
+                const recipe = weeklyPlan[day];
+
+                if (y > 280) {
+                    doc.addPage();
+                    y = 10;
+                }
+
+                doc.setFontSize(16);
+                doc.setFont("helvetica", "bold");
+                doc.text(day, 10, y);
+                y += 7;
+
+                if (recipe) {
+                    doc.setFontSize(10);
+                    doc.setFont("helvetica", "normal");
+                    const lines = doc.splitTextToSize(recipe, 180);
+                    doc.text(lines, 10, y);
+                    y += (lines.length * 5) + 5;
+                } else {
+                    doc.setFontSize(10);
+                    doc.setFont("helvetica", "italic");
+                    doc.text("No meal planned.", 10, y);
+                    y += 10;
+                }
+
+                if (y > 280) {
+                    doc.addPage();
+                    y = 10;
+                }
+
+                today.setDate(today.getDate() + 1);
+            }
+
+            doc.save("meal_plan.pdf");
+            showMessageBox("Export Complete", "Your meal plan has been exported as a PDF!");
+        });
+
+        document.getElementById('next-step-btn').addEventListener('click', nextStep);
+        document.getElementById('prev-step-btn').addEventListener('click', previousStep);
+        document.getElementById('finish-cooking-btn').addEventListener('click', showCompletionPage);
+        document.getElementById('back-to-list-btn').addEventListener('click', () => {
+            document.getElementById('step-by-step-guide').classList.add('hidden');
+            document.getElementById('recipe-list-container').classList.remove('hidden');
+            animationState = 'idle';
+        });
+        document.getElementById('back-from-completion-btn').addEventListener('click', () => {
+            document.getElementById('completion-page').classList.add('hidden');
+            document.getElementById('recipe-list-container').classList.remove('hidden');
+        });
+
+        const startNewSearch = () => {
+            document.getElementById('input-section').classList.remove('hidden');
+            document.getElementById('recipe-list-container').classList.add('hidden');
+            document.getElementById('step-by-step-guide').classList.add('hidden');
+            document.getElementById('completion-page').classList.add('hidden');
+            document.getElementById('save-recipe-btn').classList.add('hidden');
+            currentRecipe = null;
+            currentStepIndex = 0;
+            animationState = 'idle';
+        };
+
+        document.getElementById('start-new-search-btn').addEventListener('click', startNewSearch);
+        document.getElementById('start-new-search-btn-completion').addEventListener('click', startNewSearch);
+        document.getElementById('share-recipe-btn').addEventListener('click', shareRecipe);
+        document.getElementById('print-recipe-btn').addEventListener('click', printRecipe);
+
+        document.getElementById('people-slider').addEventListener('input', (event) => {
+            document.getElementById('people-count').textContent = event.target.value;
+        });
+
+        document.getElementById('upload-photo-btn').addEventListener('click', () => {
+            const fileInput = document.getElementById('photo-upload');
+            if (fileInput.files.length > 0) {
+                const file = fileInput.files[0];
+                if (file.size > 2 * 1024 * 1024) { // Max 2MB
+                    showMessageBox("File Too Large", "Please upload a photo smaller than 2MB.");
+                    return;
+                }
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    localStorage.setItem('uploaded-recipe-photo', e.target.result);
+                    showMessageBox("Photo Uploaded", "Your photo has been saved locally!");
+                };
+                reader.readAsDataURL(file);
+            } else {
+                showMessageBox("No Photo Selected", "Please select a photo to upload.");
+            }
+        });
+
+        document.querySelectorAll('.rating-star').forEach((star) => {
+            star.addEventListener('click', (event) => {
+                setRating(parseInt(event.target.dataset.rating));
+            });
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            setActiveTab('recipe-generator');
+            const tabButtons = document.querySelectorAll('.tab-button');
+            tabButtons.forEach(button => {
+                button.addEventListener('click', (event) => {
+                    const tabId = event.currentTarget.dataset.tab;
+                    setActiveTab(tabId);
+                });
+            });
+            loadWeeklyPlanFromLocalStorage();
+            
+            init3D();
+            animateLoop();
+        });
+
+        const setActiveTab = (tabId) => {
+            document.querySelectorAll('.tab-content').forEach(tab => {
+                tab.classList.add('hidden');
+            });
+            document.querySelectorAll('.tab-button').forEach(button => {
+                button.classList.remove('bg-blue-600', 'text-white');
+                button.classList.add('bg-gray-700', 'text-gray-300');
+            });
+            document.getElementById(tabId).classList.remove('hidden');
+            document.querySelector(`.tab-button[data-tab="${tabId}"]`).classList.add('bg-blue-600', 'text-white');
+            document.querySelector(`.tab-button[data-tab="${tabId}"]`).classList.remove('bg-gray-700', 'text-gray-300');
+        };
+    </script>
+</head>
+<body class="bg-gray-900 text-white font-inter flex flex-col items-center justify-center min-h-screen p-4">
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50">
+        <div class="flex flex-col items-center">
+            <div class="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-blue-500"></div>
+            <p class="mt-4 text-white text-lg">Generating...</p>
+        </div>
+    </div>
+
+    <!-- Message Box (replaces alert/confirm) -->
+    <div id="message-box" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50">
+        <div class="glossy-card p-8 rounded-xl max-w-sm text-center">
+            <h3 id="message-box-title" class="text-xl font-bold mb-4 text-blue-400"></h3>
+            <p id="message-box-text" class="text-gray-300 mb-6"></p>
+            <button id="message-box-close" class="glossy-button-blue px-6 py-2 text-white rounded-lg font-bold">
+                OK
+            </button>
+        </div>
+    </div>
+
+    <header class="text-center mb-8">
+        <h1 class="text-5xl font-extrabold text-blue-500 tracking-wider">CURRY CRAFT</h1>
+        <p class="text-gray-400 text-lg mt-2">Your AI-powered weekly meal planner and kitchen assistant</p>
+    </header>
+
+    <main class="w-full max-w-4xl glossy-card p-6 sm:p-8">
+        <!-- Tab Buttons -->
+        <div class="flex justify-center space-x-2 sm:space-x-4 mb-6">
+            <button class="tab-button px-4 py-2 rounded-lg font-semibold transition-colors" data-tab="recipe-generator">
+                <i class="fas fa-magic mr-2"></i>Generate Recipe
+            </button>
+            <button class="tab-button px-4 py-2 rounded-lg font-semibold transition-colors" data-tab="weekly-plan">
+                <i class="fas fa-calendar-alt mr-2"></i>Weekly Plan
+            </button>
+        </div>
+
+        <!-- Recipe Generator Tab -->
+        <div id="recipe-generator" class="tab-content">
+            <!-- Input Section -->
+            <div id="input-section">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6">
+                    <input id="cuisine-input" type="text" placeholder="Cuisine (e.g., Indian, Thai)" class="glossy-input p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                    <input id="dietary-input" type="text" placeholder="Dietary (e.g., Vegan, Gluten-Free) (Optional)" class="glossy-input p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                    <input id="spice-input" type="text" placeholder="Spice Level (e.g., mild, spicy)" class="glossy-input p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                    <input id="ingredients-input" type="text" placeholder="Key Ingredients (e.g., chicken, coconut milk)" class="glossy-input p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                </div>
+                <div class="flex flex-col sm:flex-row items-center justify-between space-y-4 sm:space-y-0 sm:space-x-4 mb-6">
+                    <div class="w-full">
+                        <label for="people-slider" class="text-sm text-gray-400">Number of People: <span id="people-count">1</span></label>
+                        <input type="range" id="people-slider" min="1" max="10" value="1" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                    </div>
+                    <button id="generate-btn" class="w-full sm:w-auto px-6 py-3 glossy-button-blue text-white rounded-xl font-bold shadow-lg">
+                        <i class="fas fa-bolt mr-2"></i>Generate Recipes
+                    </button>
+                </div>
+            </div>
+
+            <!-- Recipe List Section -->
+            <div id="recipe-list-container" class="hidden">
+                <h2 class="text-3xl font-bold text-blue-400 mb-6 text-center">Select a Recipe</h2>
+                <div id="recipe-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-6">
+                    <!-- Recipes will be dynamically added here -->
+                </div>
+                <div class="flex justify-center mt-4">
+                    <button id="start-new-search-btn" class="px-6 py-3 bg-gray-600 text-white rounded-xl font-bold hover:bg-gray-700 transition-colors shadow-lg">
+                        <i class="fas fa-search mr-2"></i>Start New Search
+                    </button>
+                </div>
+            </div>
+
+            <!-- Step-by-Step Guide Section -->
+            <div id="step-by-step-guide" class="hidden">
+                <div class="flex flex-col lg:flex-row gap-6 w-full">
+                    <!-- 3D Animation Canvas -->
+                    <div class="w-full lg:w-1/2 glossy-card overflow-hidden flex items-center justify-center">
+                        <canvas id="animation-canvas" class="w-full h-full min-h-[300px]"></canvas>
+                    </div>
+                    
+                    <!-- Step-by-Step Instructions -->
+                    <div class="w-full lg:w-1/2 glossy-card p-6 flex flex-col justify-between">
+                        <div>
+                            <h3 class="text-2xl font-bold text-blue-400 mb-4" id="recipe-title"></h3>
+                            <p id="step-counter" class="text-sm text-gray-400 mb-2 font-mono">Step 0 of 0</p>
+                             <!-- Progress Bar -->
+                            <div class="w-full bg-gray-700 rounded-full h-2.5 mb-4">
+                                <div id="progress-bar" class="bg-blue-500 h-2.5 rounded-full transition-all duration-500 ease-out" style="width: 0%;"></div>
+                            </div>
+                            <p id="current-step-text" class="text-gray-300 text-lg">Your generated recipe steps will appear here. Click "Generate Recipe" to begin!</p>
+                        </div>
+                        <div class="flex flex-col items-center mt-4 space-y-4">
+                            <div class="flex justify-between w-full space-x-4">
+                                <button id="prev-step-btn" class="w-1/2 px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors font-bold glossy-button-blue">
+                                    <i class="fas fa-arrow-left mr-2"></i>Previous
+                                </button>
+                                <button id="next-step-btn" class="w-1/2 px-4 py-2 glossy-button-blue text-white rounded-lg font-bold">
+                                    <i class="fas fa-arrow-right mr-2"></i>Next
+                                </button>
+                            </div>
+                            <div class="flex w-full space-x-4">
+                                <button id="finish-cooking-btn" class="w-full px-6 py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 transition-colors shadow-lg glossy-button-blue hidden">
+                                    <i class="fas fa-flag-checkered mr-2"></i>Finish Cooking
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex flex-col sm:flex-row items-center justify-center mt-4 space-y-4 sm:space-y-0 sm:space-x-4">
+                            <select id="day-select" class="w-full sm:w-auto px-4 py-3 glossy-input rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                                <option value="Sunday">Sunday</option>
+                                <option value="Monday">Monday</option>
+                                <option value="Tuesday">Tuesday</option>
+                                <option value="Wednesday">Wednesday</option>
+                                <option value="Thursday">Thursday</option>
+                                <option value="Friday">Friday</option>
+                                <option value="Saturday">Saturday</option>
+                            </select>
+                            <button id="save-recipe-btn" class="w-full sm:w-auto px-6 py-3 bg-green-600 text-white rounded-xl font-bold hover:bg-green-700 transition-colors shadow-lg hidden glossy-button-blue">
+                                <i class="fas fa-save mr-2"></i>Save to Plan
+                            </button>
+                        </div>
+                        <div class="flex justify-center mt-4 space-x-4">
+                             <button id="back-to-list-btn" class="px-6 py-3 glossy-button-blue text-white rounded-xl font-bold shadow-lg">
+                                 <i class="fas fa-arrow-left mr-2"></i>Back
+                             </button>
+                             <button id="share-recipe-btn" class="px-6 py-3 glossy-button-blue text-white rounded-xl font-bold shadow-lg">
+                                 <i class="fas fa-share-alt mr-2"></i>Share
+                             </button>
+                             <button id="print-recipe-btn" class="px-6 py-3 glossy-button-blue text-white rounded-xl font-bold shadow-lg">
+                                 <i class="fas fa-print mr-2"></i>Print
+                             </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recipe Completion Page -->
+            <div id="completion-page" class="hidden glossy-card p-6 flex flex-col items-center text-center">
+                <h2 class="text-3xl font-bold text-blue-400 mb-6">You're All Done!</h2>
+                <p class="text-gray-300 mb-4 text-lg">How was the recipe? Share your feedback and a photo of your masterpiece.</p>
+                
+                <div class="flex justify-center text-3xl mb-4">
+                    <i class="fa-solid fa-star text-gray-400 cursor-pointer mx-1 rating-star" data-rating="1"></i>
+                    <i class="fa-solid fa-star text-gray-400 cursor-pointer mx-1 rating-star" data-rating="2"></i>
+                    <i class="fa-solid fa-star text-gray-400 cursor-pointer mx-1 rating-star" data-rating="3"></i>
+                    <i class="fa-solid fa-star text-gray-400 cursor-pointer mx-1 rating-star" data-rating="4"></i>
+                    <i class="fa-solid fa-star text-gray-400 cursor-pointer mx-1 rating-star" data-rating="5"></i>
+                </div>
+
+                <textarea id="suggestion-box" placeholder="Write your suggestions and feedback here..." rows="4" class="w-full glossy-input p-3 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"></textarea>
+                
+                <div class="w-full flex flex-col items-center space-y-4">
+                    <input type="file" id="photo-upload" accept="image/*" class="w-full text-gray-400 bg-gray-700 rounded-lg p-3 cursor-pointer">
+                    <button id="upload-photo-btn" class="w-full px-6 py-3 bg-teal-600 text-white rounded-xl font-bold hover:bg-teal-700 transition-colors shadow-lg glossy-button-blue">
+                        <i class="fas fa-upload mr-2"></i>Upload Photo
+                    </button>
+                    <button id="start-new-search-btn-completion" class="w-full px-6 py-3 glossy-button-blue text-white rounded-xl font-bold shadow-lg">
+                        <i class="fas fa-redo-alt mr-2"></i>Start New Recipe
+                    </button>
+                    <button id="back-from-completion-btn" class="w-full px-6 py-3 glossy-button-blue text-white rounded-xl font-bold shadow-lg">
+                        <i class="fas fa-arrow-left mr-2"></i>Back to Recipes
+                    </button>
+                </div>
+            </div>
+
+            <!-- Weekly Plan Tab -->
+            <div id="weekly-plan" class="tab-content hidden">
+                <div id="weekly-plan-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-6">
+                    <!-- Meal plan cards will be dynamically added here -->
+                </div>
+                <div class="flex justify-center flex-wrap gap-4 mt-6">
+                    <button id="generate-shopping-list-btn" class="px-6 py-3 bg-teal-600 text-white rounded-xl font-bold hover:bg-teal-700 transition-colors shadow-lg glossy-button-blue">
+                        <i class="fas fa-list-ul mr-2"></i>Generate Shopping List
+                    </button>
+                    <button id="export-pdf-btn" class="px-6 py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 transition-colors shadow-lg glossy-button-blue">
+                        <i class="fas fa-file-pdf mr-2"></i>Export as PDF
+                    </button>
+                    <button id="clear-plan-btn" class="px-6 py-3 bg-gray-600 text-white rounded-xl font-bold hover:bg-gray-700 transition-colors shadow-lg glossy-button-blue">
+                        <i class="fas fa-trash-alt mr-2"></i>Clear Plan
+                    </button>
+                </div>
+            </div>
+        </main>
+    </body>
+    </html>
